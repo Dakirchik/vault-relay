@@ -126,7 +126,7 @@ def summary(data):
         label="Git" if i==0 and data["kind"]=="2" else "Папка"
         show(f"{label}    {p}   ·   "+("подключена" if active else "недоступна"),"success" if active else "danger")
     if not roots(data):
-        show("Добавьте диск или папку в пункте 3.","accent")
+        show("Новый ПК? Нажмите R для поиска копий. Для обмена добавьте диск в пункте 3.","accent")
     print()
 
 
@@ -229,10 +229,96 @@ def sync(data, apply=False, repeat=False):
     pause()
 
 
+
+def restore_here(data):
+    from vault_relay import restore as r
+    title("1 из 4 · Откуда восстановить")
+    sources = r.discover([*roots(data), *r.drives()])
+    show("Копия на диске не изменится. Выберите доверенный источник.", "muted")
+    i = choose("Найдено копий · "+str(len(sources)),
+               [r.clean(p) for p in sources]+["Указать папку с DAKIR-Relay вручную"])
+    if i is None:
+        return
+    if i == len(sources):
+        path = folder()
+        if not path:
+            return
+        sources = r.discover([path], manual=True)
+        if not sources:
+            raise ValueError("Здесь нет копии Obsidian. Проверьте папку и загрузку файлов.")
+        i = 0 if len(sources)==1 else choose("Выберите набор", [str(p) for p in sources])
+        if i is None:
+            return
+    copy = r.Copy(sources[i])
+    groups = r.groups(copy)
+    if not groups:
+        raise ValueError("В этой копии нет файлов для восстановления.")
+    title("2 из 4 · Куда записать")
+    vaults = list(dict.fromkeys(p for p in [data["vault"], *discover()] if p and Path(p).is_dir()))
+    i = choose("Хранилище Obsidian на этом ПК", vaults+["Выбрать другую папку"])
+    if i is None:
+        return
+    path = vaults[i] if i<len(vaults) else folder()
+    if not path:
+        return
+    vault = Path(path).resolve()
+    if vault.name.lower()==".obsidian":
+        vault = vault.parent
+    if not (vault/".obsidian").is_dir() and any(vault.iterdir()):
+        raise ValueError("Выберите хранилище с .obsidian или пустую папку для нового хранилища.")
+    title("3 из 4 · Что восстановить")
+    show("Плагин включает настройки. Remotely Save пропускается.", "muted")
+    show("Если заметки уже переносит Remotely Save, выберите только плагины.", "muted")
+    names = sorted(groups, key=lambda x: (not x.startswith("Плагин"), x))
+    for j,key in enumerate(names, 1):
+        show(f"{j}. {r.clean(key)} · файлов {len(groups[key])}")
+    show("А — всё    П — все плагины    0 — назад", "accent")
+    answer = input("  Введите номера через запятую или букву  ").strip().lower()
+    if answer in ("", "0"):
+        return
+    if answer in ("а","a"):
+        selected = names
+    elif answer in ("п","p"):
+        selected = [k for k in names if k.startswith("Плагин")]
+    else:
+        nums = answer.replace(",", " ").split()
+        if not nums or not all(x.isdecimal() and 1<=int(x)<=len(names) for x in nums):
+            raise ValueError("Проверьте номера. Ничего не записано.")
+        selected = list(dict.fromkeys(names[int(x)-1] for x in nums))
+    if not selected:
+        raise ValueError("Плагины в копии не найдены.")
+    plan = r.prepare(copy, vault, CONFIG.parent, selected)
+    title("4 из 4 · Проверка перед восстановлением")
+    show("С диска · "+r.clean(copy.path))
+    show("На ПК · "+str(vault))
+    show("Выбрано · "+r.clean(", ".join(selected)))
+    if plan.activate:
+        show("Включить · "+r.clean(", ".join(plan.activate)), "accent")
+    count = sum(bool(old) for old,_ in plan.pending.values())
+    show(f"Добавить {len(plan.pending)-count} · заменить {count} · без изменений {plan.same}")
+    if not plan.pending:
+        pause()
+        return
+    if count:
+        show("Резервная копия · "+str(plan.backup))
+    show("Закройте Obsidian. Плагины могут выполнять код.", "danger")
+    choice = input("  1. Восстановить    2. Список файлов    Enter. Отмена  ").strip()
+    if choice=="2":
+        for name,(old,_) in plan.pending.items():
+            show(("Заменить · " if old else "Добавить · ")+r.clean(name))
+        choice = input("  1. Восстановить    Enter. Отмена  ").strip()
+    if choice=="1":
+        plan.apply()
+        show(f"Готово · записано файлов {len(plan.pending)}. Откройте Obsidian.", "accent")
+        pause()
+
+
+
+
 def dashboard(data):
     title("Синхронизация Obsidian")
     summary(data)
-    for line in ["1. Синхронизировать","2. Пробный запуск без записи","3. Настройки",
+    for line in ["R. Восстановить на этом ПК","1. Синхронизировать","2. Пробный запуск без записи","3. Настройки",
                  "4. Открыть папку с копией","5. Как пользоваться и удалить программу",
                  "6. Сменить тему","7. Повторять каждые 5 минут","8. О DAKIR","9. Проверить обновления (нужен интернет)",
                  "U. Удалить Vault Relay…","0. Выход"]:
@@ -250,7 +336,9 @@ def start():
             cmd=input("\n  Выбор  ").strip()
             if cmd=="0":
                 return
-            if cmd in ("1","2","7"):
+            if cmd.lower() in ("r","к"):
+                restore_here(data)
+            elif cmd in ("1","2","7"):
                 sync(data,cmd!="2",cmd=="7")
             elif cmd=="3":
                 settings(data)
