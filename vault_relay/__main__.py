@@ -42,7 +42,7 @@ def main(argv=None):
     if a.mode != "notes":
         print("Закройте Obsidian перед заменой плагинов. Используйте только доверенное хранилище.")
     files = relay.Files(a.vault, lambda name: allowed(name, a.mode, exclude))
-    return relay.run(a, lambda password: relay.exchange(a, files, "obsidian", password))
+    return relay.run(a, lambda: relay.exchange(a, files, "obsidian"))
 
 
 if __name__ == "__main__":

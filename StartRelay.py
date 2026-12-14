@@ -1,4 +1,4 @@
-"""DAKIR · Windows launcher. Keep only device-local choices, never passwords."""
+"""Vault Relay menu."""
 import json
 import sys
 import os
@@ -32,82 +32,275 @@ def show(label, fg="ink", bg="bg"):
         print(text.rstrip())
 
 
-def ask(label, default=""):
-    show(label, "accent","surface")
-    return input(f"  › [{default}]  ").strip().strip('"') or str(default)
+def title(label):
+    if sys.stdout.isatty():
+        print("\033[2J\033[H",end="")
+    show("Vault Relay   /   Built by DAKIR", "ink", "raised")
+    show(label, "onAction", "action")
+    print()
+
+
+MODES = {"plugins":"Плагины и их настройки", "notes":"Заметки и вложения", "all":"Заметки, плагины и оформление"}
+
+
+def discover():
+    registry = Path(os.environ.get("APPDATA",HOME/"AppData/Roaming"))/"obsidian/obsidian.json"
+    try:
+        paths = [Path(row["path"]) for row in json.loads(registry.read_bytes())["vaults"].values()]
+    except (OSError,ValueError,TypeError,KeyError,AttributeError):
+        paths = []
+    paths.append(HOME/"Documents"/"Obsidian Vault")
+    return list(dict.fromkeys(str(p) for p in paths if (p/".obsidian").is_dir()))
+
+
+def load():
+    data = json.loads(CONFIG.read_bytes()) if CONFIG.exists() else {}
+    paths = discover()
+    data.setdefault("vault",paths[0] if len(paths)==1 else "")
+    data.setdefault("root","")
+    data.setdefault("extra",[])
+    data.setdefault("channel","main")
+    data.setdefault("mode","plugins")
+    data.setdefault("kind","1")
+    return data
+
+
+def save(data):
+    from vault_relay.relay import atomic
+    atomic(CONFIG,json.dumps(data,ensure_ascii=False,indent=2).encode())
+
+
+def pause():
+    input("\n  Enter — вернуться в меню ")
+
+
+def choose(label, choices):
+    show(label,"accent")
+    for i,entry in enumerate(choices,1):
+        show(f"{i}. {entry}")
+    show("0. Назад","muted")
+    key = input("  Выбор  ").strip()
+    if key.isdecimal() and 1<=int(key)<=len(choices):
+        return int(key)-1
+    return None
+
+
+def folder():
+    path=input("  Путь к папке или Enter для выбора в Проводнике  ").strip().strip('"')
+    if not path:
+        try:
+            import tkinter as tk
+            from tkinter import filedialog
+            try:
+                window=tk.Tk()
+            except tk.TclError:
+                print("Введите путь вручную.")
+                return ""
+            window.withdraw()
+            try:
+                path=filedialog.askdirectory(parent=window,mustexist=True)
+            finally:
+                window.destroy()
+        except (ImportError,RuntimeError):
+            print("Введите путь вручную.")
+    if not path:
+        return ""
+    p=Path(path).expanduser()
+    if not p.is_dir():
+        raise ValueError(f"Папка не найдена. Проверьте путь {p}")
+    return str(p.resolve())
+
+
+def roots(data):
+    return [p for p in [data["root"],*data["extra"]] if p]
+
+
+def summary(data):
+    show("Компьютер    "+os.environ.get("COMPUTERNAME","Этот ПК"),"muted")
+    show("Obsidian     "+(data["vault"] or "Выберите папку в пункте 3"))
+    show("Что копируем    "+MODES[data["mode"]])
+    if data["channel"]!="main":
+        show("Набор    "+data["channel"])
+    for i,p in enumerate(roots(data)):
+        active=Path(p).is_dir()
+        label="Git" if i==0 and data["kind"]=="2" else "Папка"
+        show(f"{label}    {p}   ·   "+("подключена" if active else "недоступна"),"success" if active else "danger")
+    if not roots(data):
+        show("Добавьте диск или папку в пункте 3.","accent")
+    print()
+
+
+def settings(data):
+    while True:
+        title("Настройки")
+        summary(data)
+        key=choose("Что изменить?",["Папка Obsidian","Что синхронизировать","Добавить диск или папку",
+                                  "Отключить папку без удаления файлов","Выбрать приватный Git-репозиторий",
+                                  "Имя набора для второго хранилища Obsidian"])
+        if key is None:
+            return
+        if key==0:
+            found=discover()
+            ix=choose("Где ваши заметки?",found+["Другая папка"])
+            if ix is None:
+                continue
+            path=found[ix] if ix<len(found) else folder()
+            if path:
+                data["vault"]=path
+        if key==1:
+            ix=choose("Что переносить?",list(MODES.values()))
+            if ix is not None:
+                data["mode"]=list(MODES)[ix]
+        if key in (2,4):
+            if key==4 and data["kind"]=="2":
+                show("Сначала отключите прежний Git-репозиторий.","danger")
+                pause()
+                continue
+            disk=HOME/"Yandex.Disk"
+            if key==2 and disk.is_dir():
+                ix=choose("Куда сохранять?",["Яндекс Диск","Внешний диск или другая папка"])
+                if ix is None:
+                    continue
+                path=str(disk) if ix==0 else folder()
+            else:
+                path=folder()
+            if not path:
+                continue
+            if key==4 and not (Path(path)/".git").exists():
+                raise ValueError("Выберите отдельную папку с локальной копией приватного репозитория.")
+            paths=roots(data)
+            if path in paths:
+                continue
+            if key==4:
+                paths.insert(0,path)
+                data["kind"]="2"
+            else:
+                paths.append(path)
+            data["root"],data["extra"]=paths[0],paths[1:]
+        if key==3:
+            paths=roots(data)
+            ix=choose("Отключить только от синхронизации",paths)
+            if ix is None:
+                continue
+            paths.pop(ix)
+            if ix==0:
+                data["kind"]="1"
+            data["root"],data["extra"]=(paths or [""])[0],paths[1:]
+        if key==5:
+            import re
+            channel=input("  Новое имя (латиница, цифры, дефис) или Enter для отмены  ").strip()
+            if channel:
+                if not re.fullmatch("[a-zA-Z0-9_-]{1,48}",channel):
+                    raise ValueError("Используйте до 48 букв или цифр без пробелов.")
+                data["channel"]=channel
+        save(data)
+
+
+def sync(data, apply=False, repeat=False):
+    from vault_relay.__main__ import main
+    if not data["vault"] or not roots(data):
+        show("Выберите папку Obsidian и хотя бы один диск в настройках.","accent")
+        settings(data)
+        if not data["vault"] or not roots(data):
+            return
+    if not Path(data["vault"]).is_dir():
+        raise ValueError("Папка Obsidian недоступна. Выберите другую в настройках.")
+    args=[data["vault"],"--state",str(CONFIG.parent),"--mode",data["mode"],"--git" if data["kind"]=="2" else "--store",
+          data["root"],"--channel",data["channel"]]
+    for path in data["extra"]:
+        args+=["--mirror",path]
+    title("Пробный запуск • файлы не меняются")
+    summary(data)
+    if data["kind"]=="2":
+        show("Проверяется локальный клон. При обмене Git также скачает новые изменения.","accent")
+    code=main(args)
+    if code not in (0,1) or not apply:
+        pause()
+        return
+    show("Файлы будут доступны всем, у кого есть доступ к выбранным папкам.","accent")
+    if repeat:
+        show("Повторять каждые 5 минут до Ctrl+C.","accent")
+    if input("  1. Начать обмен    Enter. Отмена  ").strip()!="1":
+        return
+    code=main(args+["--apply"]+(["--watch","300"] if repeat else []))
+    show({0:"Синхронизация завершена.",1:"Есть конфликты. Сравните сохранённые копии.",
+          130:"Автоматический обмен остановлен."}.get(code,"Обмен прерван. Проверьте сообщение выше."),
+         "success" if code==0 else "accent")
+    pause()
 
 
 def dashboard(data):
-    print()
-    show("Vault Relay  /  0.1.1     ·     "+data["channel"], "accent","raised")
-    for pos, path in enumerate([data["root"], *data["extra"]]):
-        kind = "Git" if pos==0 and data["kind"]=="2" else "Папка"
-        active = Path(path).is_dir()
-        show(f"{kind}  ·  {'подключено' if active else 'недоступно'}  ·  {path}", "success" if active else "danger")
-    show("1   Синхронизация","onAction","action")
-    show("4   Хранилища и настройки")
-    show("T   Тема    D   О DAKIR    0   Выход","muted")
-
-
-def setup(old):
-    show("Vault Relay  /  Хранилища", "onAction","action")
-    show("1  Папка Яндекс Диска, USB или сети")
-    show("2  Отдельный клон GitHub")
-    kind = ask("Основное хранилище", old.get("kind","1"))
-    root = ask("Папка", old.get("root", HOME/"Yandex.Disk"))
-    previous = ";".join(old.get("extra",[]))
-    extra = [x.strip().strip('"') for x in ask("Другие папки через точку с запятой. Минус отключает", previous or "-").split(";") if x.strip() not in ("","-")]
-    vault = ask("Хранилище Obsidian", old.get("vault",HOME/"Documents"/"Obsidian Vault"))
-    channel = ask("Коллекция (латиница, цифры, дефис)", old.get("channel","main"))
-    if kind not in {"1","2"} or not Path(root).is_absolute() or any(not Path(x).is_absolute() for x in extra):
-        raise ValueError("Укажите тип и полные пути")
-    data = dict(kind=kind, root=root, extra=extra, vault=vault, channel=channel)
-    CONFIG.parent.mkdir(parents=True,exist_ok=True)
-    CONFIG.write_text(json.dumps(data, ensure_ascii=False, indent=2),encoding="utf-8")
-    return data
+    title("Синхронизация Obsidian")
+    summary(data)
+    for line in ["1. Синхронизировать","2. Пробный запуск без записи","3. Настройки",
+                 "4. Открыть папку с копией","5. Как пользоваться и удалить программу",
+                 "6. Сменить тему","7. Повторять каждые 5 минут","8. О DAKIR","9. Проверить обновления (нужен интернет)",
+                 "U. Удалить Vault Relay…","0. Выход"]:
+        show(line,"accent")
 
 
 def start():
     global THEME
     if os.name=="nt" and sys.stdout.isatty():
         os.system("")
-    data = json.loads(CONFIG.read_bytes()) if CONFIG.exists() else setup({})
+    data=load()
     while True:
-        dashboard(data)
-        key = input("  › ").strip().lower()
-        if key=="t":
-            THEME = "light" if THEME=="dark" else "dark"
-            continue
-        if key=="d":
-            show("DAKIR — Инженерия повседневности.","accent","surface")
-            show("Dakirchik · github.com/Dakirchik")
-            continue
-        if key=="0":
-            return
-        if key=="4":
-            data = setup(data)
-            continue
-        if key!="1":
-            continue
-        args = ["--git" if data["kind"]=="2" else "--store", data["root"], "--channel",data["channel"]]
-        for path in data["extra"]:
-            args += ["--mirror",path]
-        from vault_relay.__main__ import main
-        mode = ask("1 Плагины и настройки   2 Заметки   3 Всё","1")
-        if mode not in {"1","2","3"}:
-            continue
-        args = [data["vault"],"--mode",{"1":"plugins","2":"notes","3":"all"}[mode],*args]
-        print(data["vault"], "· Закройте Obsidian. Не синхронизируйте одни файлы двумя программами.")
-        repeat = not any(flag in args for flag in ["--collect","--project","--open"])
-        mode = ask("1 План   2 Применить"+("   3 Каждые 5 минут до Ctrl+C" if repeat else ""),"1")
-        if mode=="2":
-            args.append("--apply")
-        elif mode=="3" and repeat:
-            args.extend(["--apply","--watch","300"])
-        elif mode!="1":
-            continue
-        code = main(args)
-        print({0:"Готово",1:"Обнаружены конфликты",130:"Остановлено"}.get(code,"Проверьте сообщения выше"))
+        try:
+            dashboard(data)
+            cmd=input("\n  Выбор  ").strip()
+            if cmd=="0":
+                return
+            if cmd in ("1","2","7"):
+                sync(data,cmd!="2",cmd=="7")
+            elif cmd=="3":
+                settings(data)
+            elif cmd=="4":
+                paths=roots(data)
+                ix=choose("Какую папку открыть?",paths)
+                if ix is not None:
+                    path=Path(paths[ix])/"DAKIR-Relay/v2/obsidian"/data["channel"]/"files"
+                    if path.is_dir() and os.name=="nt":
+                        os.startfile(path)
+                    else:
+                        show(str(path) if path.is_dir() else "Копия пока не создана или диск отключён.")
+                        pause()
+            elif cmd=="5":
+                title("Справка")
+                show("В пункте 3 выберите папку Obsidian и добавьте диски. В пункте 2 проверьте список. Пункт 1 запускает обмен после подтверждения.")
+                show("На втором ПК укажите его папку Obsidian и тот же диск с копией.")
+                show("Чтобы отключить диск, выберите «Настройки → Отключить папку». Копии сохранятся.")
+                show("Для удаления выберите U в главном меню и подтвердите действие. Заметки и копии останутся на месте.")
+                show("Подробности в файле README.md рядом со Start.cmd.")
+                pause()
+            elif cmd=="6":
+                THEME="light" if THEME=="dark" else "dark"
+            elif cmd=="9":
+                from vault_relay.maintenance import latest,open_page,LATEST
+                try:
+                    version,new=latest()
+                    if new:
+                        show("Доступна версия "+version)
+                        if input("  1. Открыть загрузку    Enter. Назад  ").strip()=="1" and not open_page():
+                            show(LATEST)
+                    else:
+                        show("Новых версий нет.")
+                except (OSError,ValueError,TypeError,KeyError):
+                    show("Проверьте интернет или откройте "+LATEST)
+                pause()
+            elif cmd.lower() in ("u","г"):
+                from vault_relay.maintenance import remove_portable
+                show("Удалить Vault Relay из "+str(HERE)+"?")
+                show("Заметки, настройки, копии и изменённые файлы сохранятся.")
+                if input("  1. Удалить    Enter. Отмена  ").strip()=="1":
+                    show("Удалено файлов программы — "+str(remove_portable(HERE)))
+                    return
+            elif cmd=="8":
+                show("DAKIR — Инженерия повседневности.")
+                show("Алексей Фомин · github.com/Dakirchik")
+                pause()
+        except (ValueError,OSError) as exc:
+            show(str(exc),"danger")
+            pause()
 
 
 if __name__=="__main__":
@@ -116,4 +309,5 @@ if __name__=="__main__":
     except (KeyboardInterrupt,EOFError):
         pass
     except (ValueError,OSError) as exc:
-        print("Ошибка",exc)
+        print("Проверьте настройки",CONFIG,exc)
+        sys.exit(1)

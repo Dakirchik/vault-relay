@@ -1,30 +1,32 @@
-import importlib.util
-import pytest
-pytest.importorskip('cryptography')
 from pathlib import Path
+import json
+import StartRelay as app
 
 
-def test_standalone_launcher(tmp_path, monkeypatch, capsys):
-    file = Path(__file__).resolve().parents[1] / "StartRelay.py"
-    spec = importlib.util.spec_from_file_location("launcher", file)
-    app = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(app)
-    assert app.CONFIG.name == "vault-relay.json"
-    app.CONFIG = tmp_path / "settings.json"
-    store = tmp_path / "store"
-    store.mkdir()
-    monkeypatch.setenv("DAKIR_RELAY_PASSWORD", "test-local-passphrase")
-    monkeypatch.setenv("AGENT_RECALL_HOME", str(tmp_path / "brain"))
-    monkeypatch.setenv("SKILLPANTRY_HOME", str(tmp_path / "skills"))
-    monkeypatch.setenv("BRAIN_CONFIG", str(tmp_path / "test.toml"))
-    (tmp_path / "test.toml").write_text('db_path="' + (tmp_path / "db/brain.db").as_posix() + '"\n[codex]\ndirs=[]\n', encoding="utf-8")
-    answers = iter(["1", str(store), "-", str(tmp_path / "vault"), "main", "t", "1", "1", "1", "0"])
-    (tmp_path / "vault").mkdir()
-    monkeypatch.setattr("builtins.input", lambda label: next(answers))
+def test_menu_no_wizard(tmp_path,monkeypatch,capsys):
+    monkeypatch.setattr(app,"CONFIG",tmp_path/"settings.json")
+    monkeypatch.setattr(app,"discover",lambda:[])
+    answers=iter(["6","0"])
+    monkeypatch.setattr("builtins.input",lambda _:next(answers))
     app.start()
-    text = capsys.readouterr().out
-    assert "Vault Relay" in text and "Готово" in text
-    assert not list(store.iterdir())
+    assert "Пробный запуск" in capsys.readouterr().out
+    assert not app.CONFIG.exists()
+
+
+def test_saved_settings(tmp_path,monkeypatch,capsys):
+    disk=tmp_path/"drive"
+    vault=tmp_path/"vault"
+    disk.mkdir()
+    vault.mkdir()
+    (vault/"demo.md").write_text("test")
+    monkeypatch.setattr(app,"CONFIG",tmp_path/"settings"/"vault-relay.json")
+    app.save(dict(vault=str(vault),root=str(disk),channel="main",extra=[],kind="1",mode="notes"))
+    answers=iter(["2","","1","1","","3","4","1","0","0"])
+    monkeypatch.setattr("builtins.input",lambda _:next(answers))
+    app.start()
+    assert "Синхронизация завершена" in capsys.readouterr().out
+    assert not app.roots(app.load())
+    assert (disk/"DAKIR-Relay/v2/obsidian/main/files/demo.md").read_text()=="test"
 
 
 def test_redirected_help_uses_utf8():

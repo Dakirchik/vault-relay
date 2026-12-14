@@ -1,13 +1,10 @@
 from pathlib import Path
 import os, subprocess, json, shutil, uuid
 import pytest
-pytest.importorskip("cryptography")
 from vault_relay.__main__ import main as vault
 
 @pytest.fixture(autouse=True)
 def setup(tmp_path,monkeypatch):
-    monkeypatch.setenv("DAKIR_RELAY_PASSWORD","temporarytest012345")
-    monkeypatch.setenv("SKILLPANTRY_HOME",str(tmp_path/"pantry"))
     for name in "a b disk usb".split():
         (tmp_path/name).mkdir()
 
@@ -26,7 +23,7 @@ def test_dual(tmp_path):
     (p/"a/.obsidian/plugins/remotely-save/data.json").write_text("private")
     assert sync("a")==0 and not list((p/"disk").iterdir())
     assert sync("a","--apply")==0
-    assert all(b"hiddencontent" not in x.read_bytes() for x in (p/"disk").rglob("*") if x.is_file())
+    assert (p/"disk/DAKIR-Relay/v2/obsidian/main/files"/n).read_text()=="hiddencontent"
     assert sync("b","--apply")==0
     g=p/"b"/n
     assert g.read_text()=="hiddencontent" and (g.parent/"main.js").exists()
@@ -43,8 +40,7 @@ def test_dual(tmp_path):
     assert sync("a","--apply","--keep-local",n.as_posix())==0
     assert sync("b","--apply")==0 and g.read_text()=="A2"
     assert {x.name for x in (p/"usb").rglob("*")}=={x.name for x in (p/"disk").rglob("*")}
-    os.environ["DAKIR_RELAY_PASSWORD"]="incorrectpassword"
-    assert sync("a","--apply")==2
+    assert sync("a","--apply")==0
 
 def test_four_stores(tmp_path):
     p=tmp_path
@@ -63,7 +59,7 @@ def test_four_stores(tmp_path):
     assert (p/"a/brand.md").read_text()=="second"
     for d in dirs:
         assert {f.name:f.read_bytes() for f in (p/d).rglob("*") if f.is_file()}=={f.name:f.read_bytes() for f in (p/"disk").rglob("*") if f.is_file()}
-    blob=next((p/"usb").rglob("*.bin"))
+    blob=next((p/"usb").rglob("index.json"))
     blob.write_bytes(b"tamper")
     assert sync("a",*dirs)==2
     assert sync("b","disk","disk")==2
