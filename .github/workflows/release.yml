@@ -1,0 +1,82 @@
+name: Publish release
+on:
+  push:
+    tags: ['v0.1.0']
+
+concurrency:
+  group: release-v0.1.0
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: refs/tags/v0.1.0
+      - name: Verify release commit
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw "Unexpected tag target" }
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Build and verify
+        shell: pwsh
+        run: |
+          python -m pip install pytest .
+          if ($LASTEXITCODE) { throw "Install failed" }
+          python -m pytest -q --basetemp C:/release-tests-$env:GITHUB_RUN_ID
+          if ($LASTEXITCODE) { throw "Tests failed" }
+          git archive --format=zip --prefix=vault-relay-0.1.0/ --output=vault-relay-0.1.0.zip HEAD
+          if ($LASTEXITCODE) { throw "Packaging failed" }
+      - name: Publish missing files
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'v0.1.0'
+          $files = @('vault-relay-0.1.0.zip')
+          $endpoint = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases/tags/$tag"
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN" }
+          $response = Invoke-WebRequest -Uri $endpoint -Headers $headers -SkipHttpErrorCheck
+          if ($response.StatusCode -eq 404 -and $env:GITHUB_REF -eq "refs/tags/$tag") {
+            Get-FileHash -Path $files -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content SHA256SUMS.txt -Encoding utf8
+            gh release create "v0.1.0" --verify-tag --title "Vault Relay 0.1.0 — Синхронизация плагинов Obsidian" --notes-file RELEASE.md vault-relay-0.1.0.zip SHA256SUMS.txt
+            if ($LASTEXITCODE) { throw 'Release creation failed' }
+            return
+          }
+          if ($response.StatusCode -ne 200) { throw "Release lookup failed: $($response.StatusCode)" }
+          $release = $response.Content | ConvertFrom-Json
+          if ($release.tag_name -ne $tag -or $release.draft) { throw 'Expected a published release for this tag' }
+          $missing = @()
+          $lines = foreach ($file in $files) {
+            $asset = $release.assets | Where-Object name -eq $file
+            if ($asset) {
+              if ($asset.state -ne 'uploaded' -or $asset.digest -notmatch '^sha256:[0-9a-f]{64}$') { throw "Cannot verify $file" }
+              $hash = $asset.digest.Substring(7)
+            } else {
+              $missing += $file
+              $hash = (Get-FileHash -LiteralPath $file).Hash.ToLower()
+            }
+            "$hash  $file"
+          }
+          $lines | Set-Content SHA256SUMS.txt -Encoding utf8
+          $checksum = $release.assets | Where-Object name -eq 'SHA256SUMS.txt'
+          if (!$checksum) {
+            $missing += 'SHA256SUMS.txt'
+          } elseif ($checksum.digest -ne "sha256:$((Get-FileHash SHA256SUMS.txt).Hash)") {
+            throw 'Existing checksums differ. Review before replacing any file.'
+          }
+          if (!$missing.Count) { Write-Host 'All release assets are present'; return }
+          if ($release.immutable) { throw 'Release is immutable' }
+          foreach ($file in $missing) {
+            gh release upload $tag $file
+            if ($LASTEXITCODE) { throw "Upload failed: $file" }
+          }
