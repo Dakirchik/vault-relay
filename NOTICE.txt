@@ -1,0 +1,7 @@
+Vault Relay · Copyright (c) 2026 Aleksey Fomin
+
+The project code and documentation text are licensed under MIT. See LICENSE.
+The DAKIR logo and brand artwork are excluded from the MIT grant.
+They may be displayed and redistributed unchanged as part of Vault Relay.
+All other rights to those brand assets are reserved.
+Third-party materials remain under their respective licenses.
