@@ -27,7 +27,8 @@ def test_discovery(tmp_path):
         copy.separate(paths[0]/"files")
 
 
-import StartRelay as app
+from vault_relay import menu as app
+import io
 
 
 def test_restore_selection(tmp_path,monkeypatch):
@@ -50,10 +51,10 @@ def test_restore_selection(tmp_path,monkeypatch):
     monkeypatch.setattr(app,"CONFIG",tmp_path/"prefs/app.json")
     monkeypatch.setattr(app,"discover",lambda:[str(vault)])
     monkeypatch.setattr(r,"drives",lambda:[disk])
-    for end in [[""],["2","1",""]]:
-        keys=iter(["1","1","1",*end])
-        monkeypatch.setattr("builtins.input",lambda _:next(keys))
-        app.restore_here(app.load())
+    for end in [["esc"],["down","enter","enter","down","down","enter","enter"]]:
+        keys=["enter","enter","down","space","enter",*end]
+        term=app.Term(keys=keys,out=io.StringIO(),size=(112,35))
+        app.restore_here(term,app.load())
         if len(end)==1:
             assert old.read_bytes()==b"old" and not app.CONFIG.parent.exists()
     assert old.read_bytes()==b"new"

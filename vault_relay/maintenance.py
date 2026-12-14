@@ -39,7 +39,7 @@ def remove_portable(root):
         raise ValueError("Это исходники или неполная сборка. Смотрите раздел удаления в README.")
     from .relay import checked
     records=json.loads(manifest.read_bytes())
-    allowed={"build_release.py","Start.cmd","StartRelay.cmd","StartRelay.py","pyproject.toml","LICENSE","NOTICE.txt",
+    allowed={"install.cmd","install.py","build_release.py","Start.cmd","pyproject.toml","LICENSE","NOTICE.txt",
              "README.md","RELEASE.md","CHANGELOG.md","RELAY.ru.md",".gitignore",".gitattributes"}
     files=[]
     for name,sha in records.items():

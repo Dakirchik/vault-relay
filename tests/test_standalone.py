@@ -1,15 +1,15 @@
 from pathlib import Path
 import json
-import StartRelay as app
+from vault_relay import menu as app
+import io
 
 
 def test_menu_no_wizard(tmp_path,monkeypatch,capsys):
     monkeypatch.setattr(app,"CONFIG",tmp_path/"settings.json")
     monkeypatch.setattr(app,"discover",lambda:[])
-    answers=iter(["6","0"])
-    monkeypatch.setattr("builtins.input",lambda _:next(answers))
-    app.start()
-    assert "Пробный запуск" in capsys.readouterr().out
+    term=app.Term(keys=["down","esc"],out=io.StringIO(),size=(112,35))
+    app.start(term)
+    assert "Пробный запуск" in term.out.getvalue()
     assert not app.CONFIG.exists()
 
 
@@ -21,10 +21,11 @@ def test_saved_settings(tmp_path,monkeypatch,capsys):
     (vault/"demo.md").write_text("test")
     monkeypatch.setattr(app,"CONFIG",tmp_path/"settings"/"vault-relay.json")
     app.save(dict(vault=str(vault),root=str(disk),channel="main",extra=[],kind="1",mode="notes"))
-    answers=iter(["2","","1","1","","3","4","1","0","0"])
-    monkeypatch.setattr("builtins.input",lambda _:next(answers))
-    app.start()
-    assert "Синхронизация завершена" in capsys.readouterr().out
+    keys=["down","enter","enter","up","enter","enter","down","enter","enter",
+          *(["down"]*4),"enter",*(["down"]*4),"enter","enter","down","enter","esc","esc"]
+    term=app.Term(keys=keys,out=io.StringIO(),size=(112,35))
+    app.start(term)
+    assert "Синхронизация завершена" in term.out.getvalue()
     assert not app.roots(app.load())
     assert (disk/"DAKIR-Relay/v2/obsidian/main/files/demo.md").read_text()=="test"
 

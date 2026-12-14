@@ -28,6 +28,11 @@ def main(argv=None):
         except (AttributeError, ValueError):
             pass
     p = argparse.ArgumentParser(prog="vault-relay", description="DAKIR · Vault Relay")
+    from . import __version__
+    p.add_argument("--version", action="version", version="Vault Relay "+__version__)
+    if not (sys.argv[1:] if argv is None else argv):
+        from .menu import main as show_menu
+        return show_menu()
     p.add_argument("vault", type=Path)
     p.add_argument("--mode", choices=["plugins", "notes", "all"], default="plugins")
     p.add_argument("--exclude-plugin", action="append", default=[])
