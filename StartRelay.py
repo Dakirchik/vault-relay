@@ -296,8 +296,13 @@ def start():
                     return
             elif cmd=="8":
                 show("DAKIR — Инженерия повседневности.")
-                show("Алексей Фомин · github.com/Dakirchik")
-                pause()
+                import webbrowser
+                show("Алексей Фомин")
+                show("1. Сайт      https://dakir.tech/")
+                show("2. Telegram  https://t.me/dakirtech")
+                link=input("  Выберите ссылку или нажмите Enter для возврата  ").strip()
+                if link in ("1","2"):
+                    webbrowser.open("https://dakir.tech/" if link=="1" else "https://t.me/dakirtech")
         except (ValueError,OSError) as exc:
             show(str(exc),"danger")
             pause()
