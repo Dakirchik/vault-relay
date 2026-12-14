@@ -39,7 +39,7 @@ def ask(label, default=""):
 
 def dashboard(data):
     print()
-    show("Vault Relay  /  0.1.0     ·     "+data["channel"], "accent","raised")
+    show("Vault Relay  /  0.1.1     ·     "+data["channel"], "accent","raised")
     for pos, path in enumerate([data["root"], *data["extra"]]):
         kind = "Git" if pos==0 and data["kind"]=="2" else "Папка"
         active = Path(path).is_dir()

@@ -25,3 +25,16 @@ def test_standalone_launcher(tmp_path, monkeypatch, capsys):
     text = capsys.readouterr().out
     assert "Vault Relay" in text and "Готово" in text
     assert not list(store.iterdir())
+
+
+def test_redirected_help_uses_utf8():
+    import os
+    import subprocess
+    import sys
+
+    result = subprocess.run(
+        [sys.executable, "-m", "vault_relay", "--help"],
+        env=dict(os.environ, PYTHONIOENCODING="cp1252"),
+        capture_output=True, check=True,
+    )
+    assert "Яндекс Диска" in result.stdout.decode("utf-8")

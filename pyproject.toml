@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dakir-vault-relay"
-version = "0.1.0"
+version = "0.1.1"
 description = "Encrypted multi-store synchronization for Obsidian vaults and plugins"
 requires-python = ">=3.11"
 dependencies = ["cryptography>=43"]

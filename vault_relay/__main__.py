@@ -1,4 +1,5 @@
 import argparse
+import sys
 from pathlib import Path
 from . import relay
 
@@ -20,6 +21,12 @@ def allowed(name, mode, exclude):
 
 
 def main(argv=None):
+    # Redirected Windows output may use a legacy code page without Cyrillic.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     p = argparse.ArgumentParser(prog="vault-relay", description="DAKIR · Vault Relay")
     p.add_argument("vault", type=Path)
     p.add_argument("--mode", choices=["plugins", "notes", "all"], default="plugins")
