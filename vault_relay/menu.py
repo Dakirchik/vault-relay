@@ -74,48 +74,75 @@ def confirm(t,title,label,lines):
                 lines,crumbs="Подтверждение")=="yes"
 
 
-def folder(t):
-    key = menu(t,"Где находится папка?",[
-        ("dialog","Открыть проводник","Выберите существующую папку на этом компьютере или на диске."),
-        ("manual","Ввести путь","Вставьте полный путь к папке.")],crumbs="Выбор папки")
-    if key=="dialog":
+def browse_folder(initial=None):
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+    except ImportError:
+        return None
+
+    try:
+        window = tk.Tk()
         try:
-            import tkinter as tk
-            from tkinter import filedialog
-            window=tk.Tk()
             window.withdraw()
-            try:
-                path=filedialog.askdirectory(parent=window,mustexist=True)
-            finally:
-                window.destroy()
-        except Exception as exc:
-            raise ValueError("Окно выбора недоступно. Введите путь вручную.") from exc
-    elif key=="manual":
-        path=ask_text(t,"Полный путь",title="Выбор папки")
-    else:
-        return
-    if path and path.strip():
-        p=Path(path.strip().strip('"')).expanduser()
-        if not p.is_dir():
-            raise ValueError("Папка не найдена · "+str(p))
-        return str(p.resolve())
+            return filedialog.askdirectory(parent=window, initialdir=str(initial or HOME), mustexist=True)
+        finally:
+            window.destroy()
+    except tk.TclError:
+        return None
 
 
-def vault_path(t,data,restoring=False):
-    paths=list(dict.fromkeys(p for p in [data["vault"],*discover()] if p and Path(p).is_dir()))
-    options=[(p,Path(p).name or p,p) for p in paths]
-    key = menu(t,"Куда записывать файлы Obsidian?", options+[
-        ("other","Другая папка","Укажите папку хранилища или пустую папку для нового.")],
-        crumbs="2/4 · Восстановление" if restoring else "Настройки › Папка Obsidian")
-    path=folder(t) if key=="other" else key
-    if not path:
-        return
-    vault=Path(path).resolve()
-    if vault.name.lower()==".obsidian":
-        vault=vault.parent
-    if not (vault/".obsidian").is_dir() and any(vault.iterdir()) and (restoring or data["mode"]!="notes"):
-        raise ValueError("Выберите хранилище с .obsidian или пустую папку.")
-    return vault
+def folder(t, initial=None):
+    last = None
+    while True:
+        last = menu(t, "Где находится папка?", [
+            ("dialog", "Открыть проводник", "Выберите папку на этом компьютере или на диске."),
+            ("manual", "Ввести путь", "Вставьте полный путь к папке.")],
+            start=last, crumbs="Выбор папки")
+        if last is None:
+            return None
+        if last == "dialog":
+            path = browse_folder(initial)
+            if path is None:
+                view(t, [("Окно выбора недоступно. Введите путь вручную.", YELLOW)], title="Выбор папки")
+                continue
+        else:
+            path = ask_text(t, "Полный путь", title="Выбор папки", back_on_empty=True)
+        if not path:
+            continue
+        candidate = Path(path.strip().strip('"')).expanduser()
+        if candidate.is_dir():
+            return str(candidate.resolve())
+        view(t, [("Папка не найдена · " + str(candidate), RED)], title="Выбор папки")
+
+
+def vault_path(t, data, restoring=False, previous=None):
+    configured = data["vault"]
+    paths = list(dict.fromkeys(str(Path(p).resolve()) for p in (configured, *discover()) if p and Path(p).is_dir()))
+    if previous is not None and str(previous) not in paths:
+        paths.append(str(previous))
+    start = str(previous) if previous is not None else None
+    while True:
+        options = [(p, Path(p).name or p, p) for p in paths]
+        if configured and paths and paths[0] == str(Path(configured).resolve()):
+            p, label, _ = options[0]
+            options[0] = (p, label + " · текущее хранилище", p)
+        key = menu(t, "Куда записывать файлы Obsidian?", options + [
+            ("other", "Другая папка", "Выберите хранилище или пустую папку для нового.")],
+            start=start, crumbs="2/4 · Восстановление" if restoring else "Настройки › Папка Obsidian")
+        if key is None:
+            return None
+        start = key
+        path = folder(t, previous or (paths[0] if paths else None)) if key == "other" else key
+        if not path:
+            continue
+        vault = Path(path).resolve()
+        if vault.name.lower() == ".obsidian":
+            vault = vault.parent
+        if not (vault / ".obsidian").is_dir() and any(vault.iterdir()) and (restoring or data["mode"] != "notes"):
+            view(t, [("Выберите хранилище с .obsidian или пустую папку.", RED)], title="Папка Obsidian")
+            continue
+        return vault
 
 
 SETTINGS = [
@@ -233,48 +260,74 @@ def sync(t,data,key):
             run(True)
 
 
-def restore_here(t,data):
-    sources=restore.discover([*roots(data),*restore.drives()])
+def restore_source(t, data, previous):
+    sources = restore.discover([*roots(data), *restore.drives()])
+    if previous is not None and previous.path not in sources:
+        sources.append(previous.path)
+    last = str(sources.index(previous.path)) if previous is not None else None
     while True:
         key=menu(t,"1/4 · Откуда восстановить",
                  [(str(i),p.name+" · "+str(p.parents[3]),str(p)) for i,p in enumerate(sources)]+[
                  ("manual","Указать другую папку","Укажите папку с DAKIR-Relay.")],
-                 [("Источник не изменится. Используйте доверенную копию.",YELLOW)],crumbs="Восстановление")
+                 [("Источник не изменится. Используйте доверенную копию.",YELLOW)],start=last, crumbs="Восстановление")
         if not key:
             return
         if key!="manual":
-            break
+            return restore.Copy(sources[int(key)])
         path=folder(t)
+        last = "manual"
         if not path:
-            return
-        sources=restore.discover([path],manual=True)
-        if not sources:
-            raise ValueError("Нет копии Obsidian. Проверьте путь и загрузку файлов.")
-    copy=restore.Copy(sources[int(key)])
-    groups=restore.groups(copy)
-    if not groups:
-        raise ValueError("В этой копии нет файлов для восстановления.")
-    vault=vault_path(t,data,True)
-    if not vault:
-        return
-    plugins=[k for k in groups if k.startswith("Плагин")]
-    others=[k for k in groups if k not in plugins]
-    items=[]
-    for label,keys in [("Плагины и их настройки",plugins),("Содержимое хранилища",others)]:
-        if keys:
-            items.append(Item("#"+label,label,header=True))
-            items.extend(Item(k,k.removeprefix("Плагин · "),str(len(groups[k])),DIM) for k in keys)
-    def details(it):
-        return [(it.label,GREEN),("→ "+str(vault),DIM),
-                ("Remotely Save пропускается. Если он переносит заметки, оставьте их без отметки.",YELLOW),
-                *[(restore.clean(p),"") for p in groups[it.key]]]
-    chosen=plugins
+            continue
+        found = restore.discover([path], manual=True)
+        if not found:
+            view(t, [("Нет копии Obsidian. Проверьте путь и загрузку файлов.", RED)],
+                 title="Откуда восстановить")
+            continue
+        sources = list(dict.fromkeys([*sources, *found]))
+        last = str(sources.index(found[0]))
+
+
+def restore_here(t, data):
+    copy = vault = None
+    step = "source"
     while True:
-        result=select(t,items,title="3/4 · Что восстановить",crumbs="Восстановление",details=details,
-                      multi=True,selected=chosen,empty_means_cursor=False,allow_empty=True)
-        if result.back or not result.keys:
-            return
-        chosen=result.keys
+        if step == "source":
+            previous = copy
+            copy = restore_source(t, data, previous)
+            if copy is None:
+                return
+            groups=restore.groups(copy)
+            if not groups:
+                raise ValueError("В этой копии нет файлов для восстановления.")
+            plugins=[k for k in groups if k.startswith("Плагин")]
+            others=[k for k in groups if k not in plugins]
+            items=[]
+            for label,keys in [("Плагины и их настройки",plugins),("Содержимое хранилища",others)]:
+                if keys:
+                    items.append(Item("#"+label,label,header=True))
+                    items.extend(Item(k,k.removeprefix("Плагин · "),str(len(groups[k])),DIM) for k in keys)
+            def details(it):
+                return [(it.label,GREEN),("→ "+str(vault),DIM),
+                        ("Remotely Save пропускается. Если он переносит заметки, оставьте их без отметки.",YELLOW),
+                        *[(restore.clean(p),"") for p in groups[it.key]]]
+
+            if previous is None or copy.path != previous.path:
+                chosen = plugins
+            step = "destination"
+        if step == "destination":
+            picked = vault_path(t, data, True, previous=vault)
+            if picked is None:
+                step = "source"
+                continue
+            vault = picked
+            step = "items"
+        result = select(t, items, title="3/4 · Что восстановить", crumbs="Восстановление",
+                        details=details, multi=True, selected=chosen, empty_means_cursor=False)
+        if result.back:
+            chosen = result.marked
+            step = "destination"
+            continue
+        chosen = result.keys
         plan=restore.prepare(copy,vault,CONFIG.parent,chosen)
         count=sum(bool(old) for old,_ in plan.pending.values())
         lines=[("Из · "+str(copy.path),DIM),("На ПК · "+str(vault),GREEN),
@@ -296,7 +349,7 @@ def restore_here(t,data):
                 break
             view(t,lines+[(("Заменить · " if old else "Добавить · ")+restore.clean(name),"")
                           for name,(old,_) in plan.pending.items()],title="План восстановления")
-        if key=="back":
+        if key in (None, "back"):
             continue
         if key=="yes":
             plan.apply()

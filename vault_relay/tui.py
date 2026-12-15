@@ -363,6 +363,7 @@ class Item:
 class SelectResult:
     keys: list[str] = field(default_factory=list)
     back: bool = False
+    marked: list[str] = field(default_factory=list)
 
 
 Details = Callable[[Item], list[Line]]
@@ -568,7 +569,7 @@ def select(term: Term, items: list[Item], *, title: str = "", crumbs: str = "", 
             if query:
                 query = ""
             else:
-                return SelectResult(back=True)
+                return SelectResult(back=True, marked=chosen.copy())
         elif k in ("q", "Q", "й", "Й"):
             raise Quit()
 
@@ -658,7 +659,7 @@ def view(term: Term, lines: list[Line], *, title: str = "", crumbs: str = "") ->
 
 
 def ask_text(term: Term, prompt: str, *, title: str = "", crumbs: str = "", default: str = "",
-             note: list[Line] | None = None) -> str | None:
+             note: list[Line] | None = None, back_on_empty: bool = False) -> str | None:
     """One-line input. Enter returns the text, Esc returns None."""
     text = default
     while True:
@@ -669,12 +670,16 @@ def ask_text(term: Term, prompt: str, *, title: str = "", crumbs: str = "", defa
         out.append("")
         out += ["  " + paint(n, cols - 4) for n in wrap(note or [], cols - 4)]
         out += [""] * (rows - 1 - len(out))
-        out.append(footer(T("Enter done  Esc cancel  Backspace erase", "Enter готово  Esc отмена  Backspace стереть"), cols))
+        help_text = T("Enter done  Esc cancel  Backspace erase", "Enter готово  Esc отмена  Backspace стереть")
+        if back_on_empty:
+            help_text = T("Enter done  ← / Esc back  Backspace erase or back",
+                          "Enter готово  ← / Esc назад  Backspace стереть или назад")
+        out.append(footer(help_text, cols))
         term.draw(out)
         k = term.key()
         if k == "enter":
             return text.strip()
-        if k == "esc":
+        if k == "esc" or (back_on_empty and (k == "left" or (k == "backspace" and not text))):
             return None
         if k == "backspace":
             text = text[:-1]

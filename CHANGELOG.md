@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+При восстановлении ←, Backspace и Esc возвращают на предыдущий экран. Выбранные группы сохраняются при возврате. Текущее хранилище Obsidian видно первым. Другую папку можно выбрать в Проводнике или ввести её путь.
+
+Left, Backspace and Esc go back one screen during restore, preserving selected groups. The configured Obsidian vault appears first. Browse to another folder or enter its path.
+
 ## 0.4.0
 
 Распакуйте ZIP и запустите **install.cmd** один раз. В новом терминале введите **vault-relay**. Для запуска без установки есть **Start.cmd**. Нужен Python 3.11+. Установка работает без интернета и создаёт отдельное окружение в %LOCALAPPDATA%\vault-relay. Базовый Python должен остаться на компьютере.

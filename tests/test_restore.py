@@ -51,11 +51,14 @@ def test_restore_selection(tmp_path,monkeypatch):
     monkeypatch.setattr(app,"CONFIG",tmp_path/"prefs/app.json")
     monkeypatch.setattr(app,"discover",lambda:[str(vault)])
     monkeypatch.setattr(r,"drives",lambda:[disk])
-    for end in [["esc"],["down","enter","enter","down","down","enter","enter"]]:
+    for end in [
+        ["esc", "backspace", "left", "esc"],
+        ["backspace", "left", "enter", "enter", "down", "enter", "enter", "down", "down", "enter", "enter"],
+    ]:
         keys=["enter","enter","down","space","enter",*end]
         term=app.Term(keys=keys,out=io.StringIO(),size=(112,35))
         app.restore_here(term,app.load())
-        if len(end)==1:
+        if end[0] == "esc":
             assert old.read_bytes()==b"old" and not app.CONFIG.parent.exists()
     assert old.read_bytes()==b"new"
     assert (old.parent/"data.json").exists()

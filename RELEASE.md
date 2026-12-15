@@ -1,9 +1,11 @@
-# Vault Relay 0.4.0
+# Vault Relay 0.4.1
 
-Распакуйте ZIP и запустите **install.cmd** один раз. В новом терминале введите **vault-relay**. Для запуска без установки есть **Start.cmd**. Нужен Python 3.11+. Установка работает без интернета и создаёт отдельное окружение в %LOCALAPPDATA%\vault-relay. Базовый Python должен остаться на компьютере.
+При восстановлении ←, Backspace и Esc возвращают на предыдущий экран. Выбранные группы сохраняются при возврате. Текущее хранилище Obsidian видно первым. Другую папку можно выбрать в Проводнике или ввести её путь.
 
-В меню и настройках используйте ↑↓ и Enter. Справа появится описание действия, в узком окне оно будет под списком. → открывает подробности, Esc возвращает назад, / включает поиск, Q закрывает программу. Пробел меняет выбор в списке плагинов.
+Для обновления распакуйте ZIP и запустите **install.cmd**. В новом терминале введите **vault-relay**.
 
-Run install.cmd once and type vault-relay in a new terminal, or run Start.cmd directly. Windows and Python 3.11+ required. Review changes and select plugins with Space before confirming.
+Left, Backspace and Esc go back one screen during restore, preserving selected groups. The configured Obsidian vault appears first. Browse to another folder or enter its path.
+
+To upgrade on Windows, extract the ZIP, run **install.cmd**, and open **vault-relay** in a new terminal.
 
 Built by [DAKIR](https://dakir.tech/) · [Telegram](https://t.me/dakirtech)
